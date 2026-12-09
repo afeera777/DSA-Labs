@@ -1,0 +1,251 @@
+#include <iostream>
+#include <cstdlib>
+#include <ctime>
+#include <iomanip>
+using namespace std;
+
+int passes10 = 0;     // pass counters for the comparison table
+int passes256 = 0;
+
+void printArr(int a[], int n) {
+    for (int i = 0; i < n; i++) cout << a[i] << " ";
+    cout << endl;
+}
+
+bool isSorted(int a[], int n) {
+    for (int i = 1; i < n; i++)
+        if (a[i - 1] > a[i]) return false;
+    return true;
+}
+
+void countingByDigit(int arr[], int n, int exp, int base) {
+    int* output = new int[n];
+    int* count = new int[base]();
+
+    for (int i = 0; i < n; i++)
+        count[(arr[i] / exp) % base]++;
+    for (int i = 1; i < base; i++)
+        count[i] += count[i - 1];
+    for (int i = n - 1; i >= 0; i--)          // right to left keeps it stable
+        output[--count[(arr[i] / exp) % base]] = arr[i];
+    for (int i = 0; i < n; i++) arr[i] = output[i];
+
+    delete[] output;
+    delete[] count;
+}
+
+void radixNonNeg(int arr[], int n, bool verbose) {
+    if (n <= 1) return;
+    int mx = arr[0];
+    for (int i = 1; i < n; i++) if (arr[i] > mx) mx = arr[i];
+
+    for (int exp = 1; mx / exp > 0; exp *= 10) {
+        countingByDigit(arr, n, exp, 10);
+        passes10++;
+        if (verbose) {
+            cout << "  after exp = " << exp << ": ";
+            printArr(arr, n);
+        }
+        if (exp > 1000000000 / 10) break;   // avoid int overflow of exp
+    }
+}
+
+void radixSortBase10(int arr[], int n, bool verbose) {
+    int* neg = new int[n];
+    int* pos = new int[n];
+    int nn = 0, np = 0;
+    for (int i = 0; i < n; i++) {
+        if (arr[i] < 0) neg[nn++] = -arr[i];   // store absolute value
+        else pos[np++] = arr[i];
+    }
+
+    if (verbose) cout << "Sorting non-negatives:" << endl;
+    radixNonNeg(pos, np, verbose);
+    if (verbose && nn > 0) cout << "Sorting absolute values of negatives:" << endl;
+    radixNonNeg(neg, nn, verbose);
+
+    int k = 0;
+    for (int i = nn - 1; i >= 0; i--) arr[k++] = -neg[i];
+    for (int i = 0; i < np; i++) arr[k++] = pos[i];
+
+    delete[] neg;
+    delete[] pos;
+}
+
+
+void radixSortBase256(int arr[], int n) {
+    if (n <= 1) return;
+    unsigned int* a = new unsigned int[n];
+    unsigned int* out = new unsigned int[n];
+
+    for (int i = 0; i < n; i++) a[i] = (unsigned int)arr[i] ^ 0x80000000u;
+
+    for (int shift = 0; shift < 32; shift += 8) {
+        int count[256] = {0};
+        for (int i = 0; i < n; i++) count[(a[i] >> shift) & 255]++;
+        for (int i = 1; i < 256; i++) count[i] += count[i - 1];
+        for (int i = n - 1; i >= 0; i--)
+            out[--count[(a[i] >> shift) & 255]] = a[i];
+        for (int i = 0; i < n; i++) a[i] = out[i];
+        passes256++;
+    }
+
+    // flip back
+    for (int i = 0; i < n; i++) arr[i] = (int)(a[i] ^ 0x80000000u);
+    delete[] a;
+    delete[] out;
+}
+
+// ---------- quick sort (for comparison) ----------
+void quickSort(int a[], int lo, int hi) {
+    while (lo < hi) {
+        int pivot = a[lo + (hi - lo) / 2];
+        int i = lo, j = hi;
+        while (i <= j) {
+            while (a[i] < pivot) i++;
+            while (a[j] > pivot) j--;
+            if (i <= j) { int t = a[i]; a[i] = a[j]; a[j] = t; i++; j--; }
+        }
+        // recurse on the smaller part, loop on the bigger one
+        if (j - lo < hi - i) { quickSort(a, lo, j); lo = i; }
+        else { quickSort(a, i, hi); hi = j; }
+    }
+}
+
+struct Date { int d, m, y; };
+
+void countingByField(Date a[], int n, int field) {
+    int minK = 0, maxK = 0;
+    for (int i = 0; i < n; i++) {
+        int key = (field == 0) ? a[i].d : (field == 1) ? a[i].m : a[i].y;
+        if (i == 0 || key < minK) minK = key;
+        if (i == 0 || key > maxK) maxK = key;
+    }
+    int k = maxK - minK + 1;
+    int* count = new int[k]();
+    Date* out = new Date[n];
+
+    for (int i = 0; i < n; i++) {
+        int key = (field == 0) ? a[i].d : (field == 1) ? a[i].m : a[i].y;
+        count[key - minK]++;
+    }
+    for (int i = 1; i < k; i++) count[i] += count[i - 1];
+    for (int i = n - 1; i >= 0; i--) {
+        int key = (field == 0) ? a[i].d : (field == 1) ? a[i].m : a[i].y;
+        out[--count[key - minK]] = a[i];
+    }
+    for (int i = 0; i < n; i++) a[i] = out[i];
+    delete[] count;
+    delete[] out;
+}
+
+void printDates(Date a[], int n) {
+    for (int i = 0; i < n; i++) {
+        cout << right << setfill('0') << setw(2) << a[i].d << "/" << setw(2) << a[i].m
+             << "/" << setw(4) << a[i].y << setfill(' ') << "  ";
+        if ((i + 1) % 5 == 0) cout << endl;
+    }
+    cout << endl;
+}
+
+bool datesSorted(Date a[], int n) {
+    for (int i = 1; i < n; i++) {
+        if (a[i - 1].y != a[i].y) { if (a[i - 1].y > a[i].y) return false; }
+        else if (a[i - 1].m != a[i].m) { if (a[i - 1].m > a[i].m) return false; }
+        else if (a[i - 1].d > a[i].d) return false;
+    }
+    return true;
+}
+
+// rand() only gives up to 32767 on Visual Studio so combine two calls
+int bigRand() { return (rand() << 15) | rand(); }
+
+int main() {
+    srand((unsigned)time(0));
+
+    cout << "===== TEST 1: base 10, non-negatives, pass by pass =====" << endl;
+    int t1[] = {170, 45, 75, 90, 802, 24, 2, 66};
+    int n1 = 8;
+    cout << "Original: "; printArr(t1, n1);
+    passes10 = 0;
+    radixNonNeg(t1, n1, true);
+    cout << "Result:   "; printArr(t1, n1);
+    cout << (isSorted(t1, n1) ? "PASS" : "FAIL") << endl;
+
+  
+    cout << "\n===== TEST 2: negative numbers (base 10) =====" << endl;
+    int t2[] = {170, -45, 75, -90, 802, 24, -2, 66, 0};
+    int n2 = 9;
+    cout << "Original: "; printArr(t2, n2);
+    radixSortBase10(t2, n2, false);
+    cout << "Result:   "; printArr(t2, n2);
+    cout << (isSorted(t2, n2) ? "PASS" : "FAIL") << endl;
+
+
+    cout << "\n===== TEST 3: base 256 =====" << endl;
+    int t3[] = {170, -45, 75, -90, 802, 24, -2, 66, 0};
+    cout << "Original: "; printArr(t3, 9);
+    passes256 = 0;
+    radixSortBase256(t3, 9);
+    cout << "Result:   "; printArr(t3, 9);
+    cout << "Passes used: " << passes256 << endl;
+    cout << (isSorted(t3, 9) ? "PASS" : "FAIL") << endl;
+
+    cout << "\n===== TEST 4: n = 100000 comparison =====" << endl;
+    int N = 100000;
+    int* r1 = new int[N];
+    int* r2 = new int[N];
+    int* r3 = new int[N];
+    for (int i = 0; i < N; i++) {
+        r1[i] = bigRand() % 2000001 - 1000000;      // -1,000,000 to 1,000,000
+        r2[i] = r1[i];
+        r3[i] = r1[i];
+    }
+
+    passes10 = 0;
+    clock_t st = clock();
+    radixSortBase10(r1, N, false);
+    double t10 = double(clock() - st) / CLOCKS_PER_SEC;
+    bool ok10 = isSorted(r1, N);
+
+    passes256 = 0;
+    st = clock();
+    radixSortBase256(r2, N);
+    double t256 = double(clock() - st) / CLOCKS_PER_SEC;
+    bool ok256 = isSorted(r2, N);
+
+    st = clock();
+    quickSort(r3, 0, N - 1);
+    double tq = double(clock() - st) / CLOCKS_PER_SEC;
+    bool okq = isSorted(r3, N);
+
+    cout << left << setw(18) << "Algorithm" << setw(10) << "Passes"
+         << setw(16) << "Time (s)" << "Check" << endl;
+    cout << fixed << setprecision(6);
+    cout << left << setw(18) << "Radix base 10" << setw(10) << passes10
+         << setw(16) << t10 << (ok10 ? "PASS" : "FAIL") << endl;
+    cout << left << setw(18) << "Radix base 256" << setw(10) << passes256
+         << setw(16) << t256 << (ok256 ? "PASS" : "FAIL") << endl;
+    cout << left << setw(18) << "Quick sort" << setw(10) << "-"
+         << setw(16) << tq << (okq ? "PASS" : "FAIL") << endl;
+    delete[] r1; delete[] r2; delete[] r3;
+
+    // ---------- Test 5: dates ----------
+    cout << "\n===== TEST 5: sorting dates (LSD: day, month, year) =====" << endl;
+    Date dt[16] = {
+        {15, 8, 2001}, {3, 2, 1999}, {27, 12, 2020}, {1, 1, 2000},
+        {15, 8, 1995}, {9, 5, 2001}, {31, 12, 1999}, {3, 2, 2020},
+        {20, 6, 2010}, {20, 6, 2005}, {5, 11, 2001}, {5, 3, 2001},
+        {14, 2, 2024}, {29, 2, 2000}, {10, 10, 2010}, {1, 1, 1999}
+    };
+    int nd = 16;
+    cout << "Before:" << endl; printDates(dt, nd);
+
+    countingByField(dt, nd, 0);   // day first
+    countingByField(dt, nd, 1);   // then month
+    countingByField(dt, nd, 2);   // then year
+
+    cout << "After:" << endl; printDates(dt, nd);
+    cout << (datesSorted(dt, nd) ? "PASS" : "FAIL") << endl;
+    return 0;
+}
